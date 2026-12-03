@@ -1,8 +1,9 @@
 'use strict';
 const fs=require('fs');const path=require('path');const crypto=require('crypto');
-const {paymentImages}=require('../materials');
+const {selectOutputMaterials}=require('../output-materials');
 const {contentHash}=require('../files');
 const {generatePaymentWord,generatePaymentPdf}=require('../word');
+const {paymentPerPage}=require('../word/layout');
 const {renderPdf}=require('../documents/pdf');
 function printOptions(printer,landscape){return {silent:true,deviceName:printer,duplexMode:'simplex',copies:1,printBackground:true,color:true,pageSize:'A4',landscape,margins:{marginType:'none'}};}
 async function nativePrint(file,printer,temp,options={}){
@@ -29,25 +30,18 @@ function listBatches(store){return store.db.prepare('SELECT * FROM print_batches
 async function createBatch(store,invoiceIds,printer,options={}){
  if(store.printing||store.preparingPrint)throw new Error('有批次正在打印，请等待完成');
  if(typeof printer!=='string'||!printer.trim())throw new Error('请选择打印机');
- if(!Array.isArray(invoiceIds)||!invoiceIds.length||new Set(invoiceIds.map(Number)).size!==invoiceIds.length)throw new Error('请先选择发票，选择不能重复');
  const mode=options.mode||'complete';if(!['invoices','complete'].includes(mode))throw new Error('打印模式无效');
- const pairs=mode==='complete'?paymentImages(store,invoiceIds):invoiceIds.map(id=>({invoice:require('../materials').getMaterial(store,'invoice',id)}));
+ const pairs=selectOutputMaterials(store,invoiceIds,mode==='complete');
+ const perPage=mode==='complete'?paymentPerPage(options.perPage??store.getSettings().wordPerPage):null;
  store.preparingPrint=true;store.printingIds=new Set(invoiceIds.map(Number));
  const id=Date.now()+'-'+crypto.randomUUID().slice(0,8);let word=null,pdf=null;
  try{
-  for(const {invoice,screenshot}of pairs){
-   if(path.extname(invoice.file_path).toLowerCase()!=='.pdf')throw new Error('该发票只有 OFD，请补充对应 PDF 后打印');
-   if(!fs.existsSync(invoice.file_path))throw new Error('发票原件缺失，请重新导入');
+  for(const {invoice}of pairs){
    const info=await require('../documents/pdf').pdfText(invoice.file_path);if(info.pageCount>30)throw new Error('单份 PDF 超过 30 页，请拆分后打印');
-   if(mode==='complete'){
-    if(!fs.existsSync(screenshot.file_path))throw new Error('付款截图缺失，请重新导入');
-    if(screenshot.payment_state!=='ok')throw new Error('付款截图状态异常，请核对');
-    const m=await require('sharp')(fs.readFileSync(screenshot.file_path)).metadata();require('../word').fitImage(m.width,m.height,options.perPage||store.getSettings().wordPerPage);
-   }
   }
   if(mode==='complete'){
    const dir=path.join(store.dirs.export,id);fs.mkdirSync(dir,{recursive:true});word=path.join(dir,'付款记录.docx');pdf=path.join(dir,'付款记录_打印.pdf');
-   const images=pairs.map(p=>p.screenshot.file_path),config={perPage:options.perPage||store.getSettings().wordPerPage};await generatePaymentWord(images,word,config);await generatePaymentPdf(images,pdf,config);
+   const images=pairs.map(p=>p.screenshot.file_path);await generatePaymentWord(images,word,{perPage});await generatePaymentPdf(images,pdf,{perPage});
   }
   store.db.transaction(()=>{
    store.db.prepare("INSERT INTO print_batches(id,printer_name,status,word_path,pdf_path) VALUES (?,?,'ready',?,?)").run(id,printer,word,pdf);

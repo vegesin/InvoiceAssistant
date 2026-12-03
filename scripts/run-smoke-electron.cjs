@@ -76,10 +76,13 @@ async function launch(executable,dataRoot,development){
   assert.equal(await app.run('Array.from(document.querySelectorAll("button")).filter(b=>b.textContent==="使用帮助").length'),1);
   const invoices=await app.run('window.api.importInvoices('+JSON.stringify(input.invoices)+')');assert.deepEqual(invoices.map(i=>i.amount),[10,20,30]);assert.ok(invoices.every(i=>i.thumbnail_path));
   await app.waitFor('document.querySelectorAll(".invoice-card").length===3');
+  assert.equal(await app.run('document.querySelector(".pills .active").textContent'),'待处理');
   await app.click('选中当前可打印的未打印发票');
   await app.click('打印所选材料');await app.waitFor('(async()=>{const b=await window.api.printBatches();return b.length===1&&b[0].status==="submitted";})()');
   const only=(await app.run('window.api.printBatches()'))[0];assert.equal(only.jobs.length,3);assert.equal(only.word_path,null);assert.ok(only.jobs.every(j=>j.kind==='invoice'));
   await app.run('document.querySelector("[aria-label=关闭]").click()');
+  await app.waitFor('document.querySelectorAll(".invoice-card").length===0');
+  await app.click('全部发票');await app.waitFor('document.querySelectorAll(".invoice-card").length===3');
   const drop=async(selector,files)=>{const b=await app.run('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(Math.max(120,r.y)+35)};})()');for(const type of ['dragEnter','dragOver','drop'])await app.request('Input.dispatchDragEvent',{type,x:b.x,y:b.y,data:{items:[],files,dragOperationsMask:1}});};
   await drop('[data-invoice-id="'+invoices[0].id+'"]',[input.payments[0]]);
   await app.waitFor('(async()=>{const x=await window.api.listMaterials();return !!x.invoices.find(i=>i.id==='+invoices[0].id+').screenshot_id;})()');
@@ -100,13 +103,35 @@ async function launch(executable,dataRoot,development){
   await app.click('⚙ 设置');await app.waitFor('document.querySelector("[role=dialog]")!==null');
   await app.set('input[type=date]','2025-01-01');await app.click('保存设置');await app.waitFor('document.body.textContent.includes("设置已保存")');await app.run('document.querySelector("[aria-label=关闭]").click()');
   await app.waitFor('document.querySelectorAll(".invoice-card .badge.ok").length===3');await app.set('select[aria-label=打印模式]','complete');
+  await app.run('document.querySelector(".invoice-card [aria-label=修改发票金额]").click()');
+  await app.waitFor('document.activeElement.type==="number"');
+  const correctedId=await app.run('Number(document.querySelector(".invoice-card").dataset.invoiceId)');
+  await app.set('.detail-layout input[type=number]','31.25');
+  await app.click('保存核对结果');
+  await app.waitFor('!document.querySelector(".detail-layout")&&document.querySelector(".invoice-card .amount-button").textContent==="¥31.25"');
+  const corrected=(await app.run('window.api.listMaterials()')).invoices.find(row=>row.id===correctedId);
+  assert.equal(corrected.amount,31.25);
+  assert.deepEqual(JSON.parse(corrected.manual_fields),['amount']);
+  await app.set('select[aria-label=付款截图排版]','4');
+  await app.waitFor('(async()=>{return (await window.api.getSettings()).wordPerPage===4&&!document.querySelector("select[aria-label=付款截图排版]").disabled;})()');
+  await app.run('document.querySelectorAll(".invoice-card input[type=checkbox]").forEach(box=>{if(!box.checked)box.click();})');
   await app.capture(path.join(qa,packaged?'packaged-v4-invoices.png':'desktop-v4-invoices.png'));
-  await app.click('预览付款排版');await app.waitFor('document.querySelectorAll(".word-slot img").length===3');await app.capture(path.join(qa,packaged?'packaged-v4-preview.png':'desktop-v4-preview.png'));await app.run('document.querySelector("[aria-label=关闭]").click()');
+  await app.click('预览付款排版');await app.waitFor('document.querySelectorAll(".word-slot img").length===3&&document.querySelector(".word-sheet").style.gridTemplateColumns==="repeat(4, 1fr)"');await app.capture(path.join(qa,packaged?'packaged-v4-preview.png':'desktop-v4-preview.png'));await app.run('document.querySelector("[aria-label=关闭]").click()');
   const printed=await app.run('window.api.printBatch('+JSON.stringify(invoices.map(i=>i.id))+',"QA Fake Printer","complete")');batchId=printed.id;assert.equal(printed.status,'submitted');assert.equal(printed.jobs.length,4);assert.ok(fs.existsSync(printed.word_path));assert.ok(fs.existsSync(printed.pdf_path));
   const calls=fs.readFileSync(path.join(dataRoot,'print-test.jsonl'),'utf8').trim().split('\n').map(JSON.parse);assert.equal(calls.length,7);assert.ok(calls.every(c=>c.duplexMode==='simplex'));assert.ok(calls.slice(3).every(c=>c.deviceName==='QA Fake Printer'));
   const nativePreview=await app.run('window.api.qaPrintPreview('+JSON.stringify(batchId)+')');
   const previewDoc=await require('pdf-lib').PDFDocument.load(fs.readFileSync(nativePreview));assert.equal(previewDoc.getPageCount(),1,'原生打印布局不能多出空白页');assert.ok(previewDoc.getPage(0).getWidth()>previewDoc.getPage(0).getHeight());
   const printPixels=JSON.parse(fs.readFileSync(nativePreview+'.json','utf8'));assert.ok(printPixels.stats.channels[0].stdev>10,'原生打印图片不能为空白或丢失');
+  await app.set('select[aria-label=打印机]','');
+  await app.click('导出电子报销包');
+  await app.waitFor('!!document.querySelector("[role=dialog][aria-label=电子报销包已导出]")');
+  const exportedName=await app.run('document.querySelector("[aria-label=电子报销包已导出] p").textContent');
+  const exported=await require('jszip').loadAsync(fs.readFileSync(path.join(dataRoot,'export',exportedName)),{checkCRC32:true});
+  assert.equal(Object.values(exported.files).filter(file=>!file.dir).length,5);
+  assert.ok(exported.file('付款记录.docx'));assert.ok(exported.file('付款记录_打印.pdf'));
+  assert.equal(fs.readFileSync(path.join(dataRoot,'print-test.jsonl'),'utf8').trim().split('\n').length,7);
+  await app.click('完成');await app.click('已导出');
+  await app.waitFor('document.querySelectorAll(".invoice-card").length===3');
   await app.tab('日常开销');
   // CDP 将真实磁盘文件作为系统拖放数据，验证 preload 的文件路径提取。
   const bounds=await app.run('(()=>{const r=Array.from(document.querySelectorAll(".import-strip")).find(e=>e.getClientRects().length).getBoundingClientRect();return {x:Math.round(r.x+80),y:Math.round(r.y+30)};})()');
@@ -135,5 +160,5 @@ async function launch(executable,dataRoot,development){
   console.log('PASS: 两个选项卡、内置OCR、真实文件拖入、截图拖动关联、日期配置、N+1单面打印任务、日常开销合计');
  }catch(error){try{console.error('界面状态：',await app.run('document.body.textContent.slice(-1800)'));await app.capture(path.join(qa,'smoke-failure.png'));}catch(_){}throw error;}finally{await app.close();}
  app=await launch(executable,dataRoot,!packaged);
- try{await app.waitFor('!!window.api&&!!document.querySelector(".panel")');assert.equal((await app.run('window.api.getSettings()')).mailReceivedFrom,'2025-01-01');assert.equal((await app.run('window.api.listMaterials()')).invoices.length,1);assert.equal((await app.run('window.api.listMaterials()')).deletedInvoices.length,2);assert.equal((await app.run('window.api.printBatches()'))[0].status,'submitted');assert.equal((await app.run('window.api.listDaily()')).length,1);console.log('PASS: 重启后日期配置、删除状态、打印进度和日常核算保留');}finally{await app.close();}
+ try{await app.waitFor('!!window.api&&!!document.querySelector(".panel")');const settings=await app.run('window.api.getSettings()');assert.equal(settings.mailReceivedFrom,'2025-01-01');assert.equal(settings.wordPerPage,4);const materials=await app.run('window.api.listMaterials()');assert.equal(materials.invoices.length,1);assert.ok(materials.invoices[0].exported_at);assert.equal(materials.deletedInvoices.length,2);assert.equal((await app.run('window.api.printBatches()'))[0].status,'submitted');assert.equal((await app.run('window.api.listDaily()')).length,1);console.log('PASS: 重启后排版、电子导出状态、日期配置、删除状态、打印进度和日常核算保留');}finally{await app.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

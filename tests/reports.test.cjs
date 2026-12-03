@@ -123,7 +123,8 @@ test('材料只允许有限字段和合法金额，设置限制每页图片数�
   const {store,invoices}=await setup(t);
   assert.throws(()=>materials.updateMaterial(store,'invoice',invoices[0].id,{amount:-1}),/非负/);
   assert.throws(()=>materials.updateMaterial(store,'invoice',invoices[0].id,{amount:1.001}),/两位/);
-  assert.throws(()=>store.setSettings({wordPerPage:4}),/2 或 3/);
+  assert.equal(store.setSettings({wordPerPage:4}).wordPerPage,4);
+  assert.throws(()=>store.setSettings({wordPerPage:5}),/2、3 或 4/);
   materials.updateMaterial(store,'invoice',invoices[0].id,{file_path:'tampered.pdf',amount:50});
   assert.equal(materials.getMaterial(store,'invoice',invoices[0].id).file_path,invoices[0].file_path);
 });

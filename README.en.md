@@ -13,7 +13,7 @@ Download the Windows x64 Portable EXE from this repository's Releases. The sourc
 1. Place the EXE in a writable folder and launch it. New users get an InvoiceData folder beside the EXE, located through a relative path; existing users keep their configured data location.
 2. Import PDF/OFD/ZIP invoices and phone payment screenshots, or configure an IMAP mailbox.
 3. Review recognized fields and confirm screenshot matches.
-4. Select a printer and either **invoices only** or **invoices plus payment records**. Both request single-sided printing.
+4. Export an electronic reimbursement ZIP or choose **invoices only** or **invoices plus payment records** for single-sided printing.
 
 No separate Node.js, Python, OCR, Word, or PDF printing application is needed for the portable build. A real printer still needs its Windows driver. The current application UI and detailed user documentation are in Chinese.
 
@@ -24,7 +24,8 @@ No separate Node.js, Python, OCR, Word, or PDF printing application is needed fo
 - IMAP INBOX attachment import, received-date filters, ZIP extraction, and content deduplication.
 - Local Chinese OCR, editable fields, PDF previews, and invoice/payment screenshot pairing.
 - N invoice print jobs, optionally plus one merged payment-record job. Job count is not paper count.
-- Landscape A4 payment DOCX and a matching PDF for the built-in print pipeline.
+- Landscape A4 payment DOCX and a matching PDF, with 2, 3, or 4 screenshots per page.
+- Electronic reimbursement ZIP with the original invoice PDFs, payment DOCX, and matching print PDF.
 - A separate daily-expense page: expenses minus refunds, excluding income, with editable transaction rows.
 - Local storage, private mailbox configuration, migration, and persistent print progress.
 - Reversible single or batch invoice deletion, with retained originals and print history; mailbox rescans do not restore deleted invoices.

@@ -7,6 +7,7 @@ const mail = require('./services/mail');
 const ocr = require('./services/ocr');
 const match = require('./services/match');
 const word = require('./services/word');
+const { paymentPerPage } = require('./services/word/layout');
 const print = require('./services/print');
 const ledger = require('./services/ledger');
 const materials = require('./services/materials');
@@ -89,8 +90,7 @@ function registerIpc(ctx) {
   });
   const wordSelection=payload=>{
     if(!payload||!Array.isArray(payload.invoiceIds)||new Set(payload.invoiceIds.map(Number)).size!==payload.invoiceIds.length)throw new Error('请按顺序选择发票');
-    const perPage=Number(payload.perPage||store.getSettings().wordPerPage||3);
-    if(![2,3].includes(perPage))throw new Error('每页只能放 2 或 3 张');
+    const perPage=paymentPerPage(payload.perPage??store.getSettings().wordPerPage);
     return {payments:materials.paymentImages(store,payload.invoiceIds),perPage};
   };
   handle('word:preview',payload=>{
@@ -104,6 +104,7 @@ function registerIpc(ctx) {
     await word.generatePaymentWord(payments.map(payment=>payment.screenshot.file_path),output,{perPage});
     return output;
   });
+  handle('material:exportElectronic',(ids,perPage)=>require('./services/electronic-export').exportElectronic(store,ids,perPage));
   handle('print:list',()=>print.listPrinters());
   handle('print:pdf',(file,printer)=>print.printPdf(file,printer));
   handle('print:image',(file,printer)=>print.printImage(file,printer));
@@ -150,9 +151,9 @@ function registerIpc(ctx) {
     if(process.env.INVOICE_PRINT_TEST==='1'&&process.env.INVOICE_ASSISTANT_DATA_DIR&&store.dirs.root.includes(path.sep+'.qa'+path.sep))options.executor=async(file,printer)=>{fs.appendFileSync(path.join(store.dirs.root,'print-test.jsonl'),JSON.stringify({file,printer,...batch.printOptions(printer,false)})+'\n');};
     return options;
   }
-  handle('print:batch',async(ids,printer,mode='invoices')=>{
+  handle('print:batch',async(ids,printer,mode='invoices',perPage)=>{
     if(!batchOptions().executor&&!(await print.listPrinters()).some(p=>p.name===printer))throw new Error('指定打印机不存在，请刷新列表');
-    return batch.createBatch(store,ids,printer,{...batchOptions(),mode});
+    return batch.createBatch(store,ids,printer,{...batchOptions(),mode,perPage});
   });
   handle('print:batches',()=>batch.listBatches(store));
   handle('print:qaPreview',async id=>{
@@ -169,8 +170,12 @@ function registerIpc(ctx) {
     const id=store.db.prepare('INSERT INTO daily_expenses(title,total,items_json,screenshot_ids_json) VALUES (?,?,?,?)').run(String(input.title||'日常开销').slice(0,100),cents/100,JSON.stringify(items),JSON.stringify(input.screenshotIds||[])).lastInsertRowid;store.persist();return id;
   });
   handle('app:relocate',async()=>{
-    if(activeImports||!ctx.canRelocate())throw new Error('请等待导入、邮箱同步和打印结束');
+    const assertIdle=()=>{
+      if(activeImports||store.preparingPrint||store.exportingElectronic||!ctx.canRelocate())throw new Error('请等待导入、邮箱同步、打印或导出结束');
+    };
+    assertIdle();
     const picked=await dialog.showOpenDialog({title:'选择新的空资料目录',properties:['openDirectory','createDirectory']});if(picked.canceled)return false;
+    assertIdle();
     const dest=picked.filePaths[0];store.persist();require('./store/storage').copyVerified(store.dirs.root,dest);
     const location=require('./store/paths');require('./store/private-config').writeJson(location.PREFERENCE_FILE,{dataRoot:location.storedDataRoot(dest),firstLaunchDate:store.getSettings().firstLaunchDate});
     await ctx.closeWatcher();app.relaunch();app.quit();return true;

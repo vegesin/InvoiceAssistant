@@ -10,14 +10,14 @@ const {temporaryDirectory}=require('./helpers.cjs');
 const {generatePaymentWord,fitImage,PAGE,USABLE_WIDTH,USABLE_HEIGHT}=require('../electron/services/word');
 const {pdfPrintArgs,shellPrintScript}=require('../electron/services/print');
 test('手机截图按横向 A4 栏宽和页高等比例缩放，长截图明确排除',()=>{
-  for(const count of [2,3]){
+  for(const count of [2,3,4]){
     const result=fitImage(1080,2400,count);
     assert.ok(result.width<=(USABLE_WIDTH/count-180)/15);
     assert.ok(result.height<=(USABLE_HEIGHT-420)/15);
     assert.ok(Math.abs(result.width/result.height-1080/2400)<0.003);
   }
   assert.throws(()=>fitImage(1080,6000,3),/长截图/);
-  assert.throws(()=>fitImage(1080,2400,4),/2 或 3/);
+  assert.throws(()=>fitImage(1080,2400,5),/2、3 或 4/);
 });
 test('真实 WebP / PNG 完整嵌入，不裁切、不中途拆图，每页三张',async t=>{
   const directory=temporaryDirectory(t);

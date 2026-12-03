@@ -5,6 +5,7 @@ const crypto = require('crypto');
 const { DIRS, DATA_ROOT, makeDirs } = require('./paths');
 const { PrivateAccounts, writeJson, encrypt, decrypt } = require('./private-config');
 const {localDate,validDate}=require('./dates');
+const { paymentPerPage } = require('../services/word/layout');
 
 // 默认全局设置
 const DEFAULT_SETTINGS = {
@@ -171,7 +172,7 @@ class Store {
     for(const [name,type] of [
       ['mail_received_at','TEXT'],['raw_text','TEXT'],['recognition_state',"TEXT DEFAULT 'pending'"],['recognition_source','TEXT'],
       ['analysis_version','TEXT'],['document_kind',"TEXT DEFAULT 'invoice'"],['identity_key','TEXT'],['duplicate_of','INTEGER'],
-      ['thumbnail_path','TEXT'],['printed_at','TEXT'],['deleted_at','TEXT'],['notice','TEXT'],['manual_fields',"TEXT DEFAULT '[]'"]
+      ['thumbnail_path','TEXT'],['printed_at','TEXT'],['exported_at','TEXT'],['deleted_at','TEXT'],['notice','TEXT'],['manual_fields',"TEXT DEFAULT '[]'"]
     ])this._addColumn('invoices',name,type);
     for(const [name,type] of [
       ['recognition_state',"TEXT DEFAULT 'pending'"],['recognition_source','TEXT'],['payment_state',"TEXT DEFAULT 'ok'"],
@@ -181,7 +182,7 @@ class Store {
     this.db.exec("CREATE TABLE IF NOT EXISTS invoice_variants (id INTEGER PRIMARY KEY AUTOINCREMENT,invoice_id INTEGER NOT NULL,file_path TEXT NOT NULL,file_name TEXT,format TEXT,content_hash TEXT UNIQUE,document_kind TEXT); CREATE INDEX IF NOT EXISTS idx_invoice_identity ON invoices(identity_key);");
     this.db.exec("CREATE TABLE IF NOT EXISTS print_batches (id TEXT PRIMARY KEY,created_at TEXT DEFAULT (datetime('now','localtime')),printer_name TEXT,status TEXT,word_path TEXT,pdf_path TEXT,error TEXT); CREATE TABLE IF NOT EXISTS print_jobs (id INTEGER PRIMARY KEY AUTOINCREMENT,batch_id TEXT,seq INTEGER,kind TEXT,invoice_id INTEGER,file_path TEXT,title TEXT,state TEXT DEFAULT 'pending',error TEXT,content_hash TEXT,submitted_at TEXT);");
     this.db.exec("CREATE TABLE IF NOT EXISTS daily_expenses (id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT,total REAL,items_json TEXT,screenshot_ids_json TEXT,created_at TEXT DEFAULT (datetime('now','localtime')));");
-    this.db.exec('PRAGMA user_version = 4');
+    this.db.exec('PRAGMA user_version = 5');
 
 
   }
@@ -265,8 +266,7 @@ class Store {
       next.ocrMode = patch.ocrMode;
     }
     if (patch.wordPerPage !== undefined) {
-      if (![2,3].includes(Number(patch.wordPerPage))) throw new Error('每页只能放 2 或 3 张');
-      next.wordPerPage = Number(patch.wordPerPage);
+      next.wordPerPage = paymentPerPage(patch.wordPerPage);
     }
     if(patch.mailReceivedFrom!==undefined){if(!validDate(patch.mailReceivedFrom))throw new Error('开始日期无效');next.mailReceivedFrom=patch.mailReceivedFrom;}
     if(patch.mailReceivedTo!==undefined){if(patch.mailReceivedTo!==null&&patch.mailReceivedTo!==''&&!validDate(patch.mailReceivedTo))throw new Error('结束日期无效');next.mailReceivedTo=patch.mailReceivedTo||null;}

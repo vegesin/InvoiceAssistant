@@ -2,13 +2,14 @@
 const fs = require('fs');
 const sharp = require('sharp');
 const { Document, Packer, Paragraph, ImageRun, Table, TableRow, TableCell, WidthType, TableLayoutType, AlignmentType, VerticalAlign, BorderStyle, PageOrientation } = require('docx');
+const { paymentPerPage } = require('./layout');
 
 // A4 横向；页面单位 twip，ImageRun 尺寸单位 96 DPI 像素。
 const PAGE = { width:16838, height:11906, top:720, bottom:720, left:720, right:720 };
 const USABLE_WIDTH = PAGE.width-PAGE.left-PAGE.right;
 const USABLE_HEIGHT = PAGE.height-PAGE.top-PAGE.bottom;
 function fitImage(width,height,perPage=3) {
-  if (![2,3].includes(perPage)) throw new Error('每页只支持 2 或 3 张付款截图');
+  perPage=paymentPerPage(perPage);
   if (!Number.isFinite(width) || !Number.isFinite(height) || width<=0 || height<=0 || width*height>100000000) throw new Error('图片尺寸无效或过大');
   if (height/width>3.5) throw new Error('检测到长截图，请归入日常开销统计，不放入付款截图 Word');
   const maximumWidth = (Math.floor(USABLE_WIDTH/perPage)-180)/15;
@@ -24,8 +25,7 @@ async function readImage(filePath) {
 }
 async function generatePaymentWord(imagePaths,outPath,options={}) {
   if (!Array.isArray(imagePaths)||!imagePaths.length) throw new Error('请先选择发票对应的付款截图');
-  const perPage=options.perPage??3;
-  if (![2,3].includes(perPage)) throw new Error('每页只支持 2 或 3 张付款截图');
+  const perPage=paymentPerPage(options.perPage);
   const images=[];
   for (const filePath of imagePaths) {
     const image=await readImage(filePath);
@@ -59,8 +59,9 @@ async function generatePaymentWord(imagePaths,outPath,options={}) {
   return outPath;
 }
 async function generatePaymentPdf(imagePaths,outPath,options={}){
+  if (!Array.isArray(imagePaths)||!imagePaths.length) throw new Error('请先选择发票对应的付款截图');
+  const perPage=paymentPerPage(options.perPage);
   const {PDFDocument}=require('pdf-lib');const doc=await PDFDocument.create();
-  const perPage=options.perPage??3;
   for(let offset=0;offset<imagePaths.length;offset+=perPage){
     const page=doc.addPage([PAGE.width/20,PAGE.height/20]);
     for(let column=0;column<perPage&&offset+column<imagePaths.length;column++){
