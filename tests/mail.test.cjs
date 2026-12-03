@@ -88,7 +88,13 @@ test('同一邮箱禁止并发收取，失败后锁可释放', async t => {
 
 test('邮件按收到日期包含首尾当天；修改范围会越过旧 UID 补收，重复内容只保存一次',async t=>{
  const {store,directory}=await fixture(t);store.setSettings({mailReceivedFrom:'2026-10-10',mailReceivedTo:'2026-10-12'});
- const messages=[{uid:1,internalDate:new Date('2026-10-09T12:00:00+08:00'),attachments:[attachment('before')]},{uid:2,internalDate:new Date('2026-10-10T00:00:00+08:00'),attachments:[attachment('start')]},{uid:3,internalDate:new Date('2026-10-12T23:59:59+08:00'),attachments:[attachment('end')]},{uid:4,internalDate:new Date('2026-10-13T00:00:00+08:00'),attachments:[attachment('after')]}];
+ // 日期范围按运行环境的本地日期筛选，测试样本也使用本地时间。
+ const messages = [
+   { uid: 1, internalDate: new Date(2026, 9, 9, 12), attachments: [attachment('before')] },
+   { uid: 2, internalDate: new Date(2026, 9, 10), attachments: [attachment('start')] },
+   { uid: 3, internalDate: new Date(2026, 9, 12, 23, 59, 59), attachments: [attachment('end')] },
+   { uid: 4, internalDate: new Date(2026, 9, 13), attachments: [attachment('after')] },
+ ];
  function client(){const c=clientFor(messages);c.search=async query=>{c.query=query;return messages.map(m=>m.uid);};const fetch=c.fetch.bind(c);c.fetch=async function*(range,query){for await(const m of fetch(range,query)){yield {...m,internalDate:messages.find(x=>x.uid===m.uid).internalDate};}};return c;}
  const account=seedAccount(store,{last_uid:999});const first=await fetchInvoices(account,store,{},deps(client(),directory));assert.equal(first.downloaded,2);assert.deepEqual(store.listInvoices().map(r=>fs.readFileSync(r.file_path,'utf8')).sort(),['end','start']);
  store.setSettings({mailReceivedFrom:'2026-10-09'});const second=await fetchInvoices(store.getAccount(1),store,{},deps(client(),directory));assert.equal(second.downloaded,1);assert.equal(second.skipped,2);assert.equal(store.listInvoices().length,3);assert.ok(store.getAccount(1).last_range_key.includes('2026-10-09'));
